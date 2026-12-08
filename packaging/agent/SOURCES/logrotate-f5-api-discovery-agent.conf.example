@@ -1,0 +1,15 @@
+# /etc/logrotate.d/f5-api-discovery-agent (Example)
+# Rotates the API telemetry JSON-lines output file.
+# Replace <app_user> below with your web server user (the account that owns the telemetry log).
+
+/var/log/telemetry/telemetry.log {
+    su root f5-api-discovery-agent
+    size 10M
+    rotate 3
+    missingok
+    notifempty
+    copytruncate
+    compress
+    delaycompress
+    create 0640 root f5-api-discovery-agent
+}

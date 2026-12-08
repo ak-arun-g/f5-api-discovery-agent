@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y shellcheck
+      - run: make lint
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make e2e
+
+  # Build the RPM for every distro x architecture on a runner of that native
+  # architecture (qemu emulation crashes Fluent Bit), then install and run it
+  # inside a clean container of the same distro.
+  rpm:
+    name: rpm (${{ matrix.distro }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [rocky9, rocky8, alma9, alma8, centos9, al2023, al2]
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test RPM
+        run: make rpm-test DISTRO=${{ matrix.distro }} ARCH=${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.distro }}-${{ matrix.arch }}
+          path: |
+            dist/${{ matrix.distro }}-${{ matrix.arch }}/*.rpm
+            dist/${{ matrix.distro }}-${{ matrix.arch }}/*.sha256
+          if-no-files-found: error

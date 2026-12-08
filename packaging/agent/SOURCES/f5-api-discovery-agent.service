@@ -1,0 +1,97 @@
+# /usr/lib/systemd/system/f5-api-discovery-agent.service
+#
+# Systemd unit for F5 API Discovery Agent (Beta) on RHEL 9.
+# Bundles an unmodified Fluent Bit binary executing in foreground mode.
+#
+# IMPORTANT PATH COMPATIBILITY NOTES:
+# 1. PrivateTmp=true isolates /tmp and /var/tmp in a private mount namespace.
+#    Do NOT configure your web server to write telemetry logs under /tmp or
+#    /var/tmp, or the agent will not see those files.
+# 2. ProtectHome=true makes /home, /root, and /run/user inaccessible.
+#    Do NOT place telemetry logs or certificates under /home or /root.
+# 3. ProtectSystem=strict mounts the OS filesystem hierarchy read-only for this
+#    service, except StateDirectory (/var/lib/f5-api-discovery-agent).
+# 4. ExecReload is intentionally omitted: reload behavior depends on build-time
+#    flags and active plugins in the pinned Fluent Bit binary. Use:
+#      systemctl restart f5-api-discovery-agent.service
+
+[Unit]
+Description=F5 API Discovery Agent - API Telemetry Forwarder
+Documentation=file:///usr/share/doc/f5-api-discovery-agent/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=f5-api-discovery-agent
+Group=f5-api-discovery-agent
+
+# Load protected runtime variables (CE_HOST, CE_PORT, F5_TOKEN) from a
+# root:f5-api-discovery-agent 0640 file. Secrets are never passed on the
+# command line (where they would be visible in /proc/<pid>/cmdline and ps).
+EnvironmentFile=-/etc/f5-api-discovery-agent/agent.env
+
+# Fail clearly if the operational configuration file or required runtime
+# settings have not been provisioned by the administrator.
+ExecStartPre=/bin/sh -ceu '\
+  if [ ! -f /etc/f5-api-discovery-agent/agent.conf ]; then \
+    echo "ERROR: Operational config /etc/f5-api-discovery-agent/agent.conf is missing. Copy agent.conf.example to agent.conf and complete configuration before starting." >&2; \
+    exit 1; \
+  fi; \
+  if grep -Eq "__REQUIRED_|CHANGE_ME" /etc/f5-api-discovery-agent/agent.conf /etc/f5-api-discovery-agent/agent.env 2>/dev/null; then \
+    echo "ERROR: Unconfigured placeholder values (__REQUIRED_ / CHANGE_ME) found in /etc/f5-api-discovery-agent/agent.conf or agent.env." >&2; \
+    exit 1; \
+  fi; \
+  if [ -z "${CE_HOST:-}" ] || [ -z "${F5_TOKEN:-}" ]; then \
+    echo "ERROR: CE_HOST and F5_TOKEN must be defined in /etc/f5-api-discovery-agent/agent.env." >&2; \
+    exit 1; \
+  fi'
+
+# Validate configuration syntax using the binary's documented --dry-run option
+# (Note: -t in Fluent Bit sets a tag, NOT configuration validation).
+ExecStartPre=/opt/f5/api-discovery-agent/bin/f5-api-discovery-agent \
+  -c /etc/f5-api-discovery-agent/agent.conf \
+  --dry-run
+
+ExecStart=/opt/f5/api-discovery-agent/bin/f5-api-discovery-entrypoint \
+  -c /etc/f5-api-discovery-agent/agent.conf
+
+Restart=on-failure
+RestartSec=5s
+
+# Runtime directory and file-creation permissions
+UMask=0077
+StateDirectory=f5-api-discovery-agent
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/f5-api-discovery-agent
+
+# Resource bounds
+LimitNOFILE=65536
+
+# Privilege & capability hardening
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=true
+
+# Filesystem & kernel isolation
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+LockPersonality=true
+
+# Logging via systemd-journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=f5-api-discovery-agent
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+build/
+dist/
+*.dSYM/
+.DS_Store
+packaging/agent/inputs/*.rpm
+packaging/agent/inputs/*.key
+packaging/agent/inputs/*-LICENSE.txt
+packaging/agent/inputs/*-NOTICE.txt
+.env
+*.pem
+*.key
+__pycache__/

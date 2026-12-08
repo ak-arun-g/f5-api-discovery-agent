@@ -1,0 +1,115 @@
+================================================================================
+F5 API DISCOVERY AGENT (BETA) — THIRD-PARTY SOFTWARE NOTICES & ATTRIBUTION
+================================================================================
+
+Package Name:      f5-api-discovery-agent
+Package Version:   0.1.0-0.1.beta1.el9
+Distribution Type: Limited Customer POC Evaluation Package (Beta)
+
+IMPORTANT NON-ENDORSEMENT NOTICE:
+F5 API Discovery Agent (Beta) redistributes an unmodified binary build of
+Fluent Bit. The renaming of the executable path to
+/opt/f5/api-discovery-agent/bin/f5-api-discovery-agent is for product
+packaging and service management only. Nothing in this distribution implies
+endorsement, certification, or sponsorship by the Fluent Bit project, the Cloud
+Native Computing Foundation (CNCF), Treasure Data, Chronosphere, or any
+upstream contributor.
+
+--------------------------------------------------------------------------------
+1. PRIMARY BUNDLED OPEN-SOURCE COMPONENT: FLUENT BIT
+--------------------------------------------------------------------------------
+Component Name:    Fluent Bit
+Bundled Version:   __FLUENT_BIT_VERSION__
+Upstream Project:  https://fluentbit.io/ | https://github.com/fluent/fluent-bit
+Source / Artifact: __FLUENT_BIT_SOURCE_URL__
+Artifact SHA-256:  __UPSTREAM_RPM_SHA256__
+Primary License:   Apache License, Version 2.0
+
+Installed License Text Locations:
+  - /usr/share/licenses/f5-api-discovery-agent/LICENSE-APACHE-2.0.txt
+  - /usr/share/doc/f5-api-discovery-agent/LICENSE-APACHE-2.0.txt
+
+Upstream Copyright & Attribution:
+  Copyright (C) 2015-2024 The Fluent Bit Authors
+  Licensed under the Apache License, Version 2.0 (the "License").
+
+Apache License 2.0 Section 4(b) Modification Assessment:
+  - The Fluent Bit executable (/opt/f5/api-discovery-agent/bin/f5-api-discovery-agent)
+    is copied byte-for-byte unchanged from the upstream build. No ELF sections,
+    symbols, version banners, or copyright strings have been modified.
+  - Renaming an otherwise byte-identical executable path during packaging is
+    repackaging, not a source-code modification.
+  - Configuration files (/etc/f5-api-discovery-agent/agent.conf.example and
+    /etc/f5-api-discovery-agent/parsers.conf) and the systemd unit file
+    (/usr/lib/systemd/system/f5-api-discovery-agent.service) are original
+    packaging configuration files authored for this POC.
+
+Apache License 2.0 Section 4(d) NOTICE Inspection Record:
+  - Upstream NOTICE file status recorded at build time: __UPSTREAM_NOTICE_STATUS__
+  - Policy: We do NOT fabricate an upstream NOTICE file. If the pinned upstream
+    Fluent Bit release archive provides a NOTICE file, it is installed verbatim
+    at /usr/share/licenses/f5-api-discovery-agent/UPSTREAM_NOTICE.txt and
+    /usr/share/doc/f5-api-discovery-agent/UPSTREAM_NOTICE.txt. If the inspected
+    upstream Fluent Bit release does not contain a top-level NOTICE file, that
+    fact and the exact inspected artifact SHA-256 are recorded here.
+
+--------------------------------------------------------------------------------
+2. EMBEDDED / STATICALLY LINKED THIRD-PARTY LIBRARIES IN FLUENT BIT
+--------------------------------------------------------------------------------
+Upstream Fluent Bit builds include embedded third-party libraries under their
+source tree (`lib/`). While the top-level Fluent Bit project is licensed under
+Apache-2.0, embedded libraries carry their own permissive licenses (such as
+MIT, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Apache-2.0, and Public Domain) that
+require preserving copyright notices and license disclaimers in binary
+redistributions.
+
+RELEASE GATE STATUS:
+Until the exact upstream Fluent Bit release archive (__FLUENT_BIT_VERSION__) is
+supplied and its `lib/` directory and ELF linkage (`readelf -d`) are audited
+by engineering and legal compliance, external distribution is BLOCKED.
+
+Known Upstream Fluent Bit Embedded Library Inventory (Requires Exact Version
+Verification Against Supplied Fluent Bit Source Tarball):
+
+  * Monkey HTTP Server (`lib/monkey`) — Apache-2.0
+  * CMetrics (`lib/cmetrics`) — Apache-2.0
+  * CTraces (`lib/ctraces`) — Apache-2.0
+  * CFL (`lib/cfl`) — Apache-2.0
+  * Chunk I/O (`lib/chunkio`) — Apache-2.0
+  * LuaJIT (`lib/luajit-*`) — MIT License
+    Copyright (C) 2005-2023 Mike Pall.
+  * c-ares (`lib/c-ares-*`) — MIT / CARES License
+    Copyright (C) 1998-2023 Daniel Stenberg et al.
+  * nghttp2 (`lib/nghttp2`) — MIT License
+    Copyright (c) 2012, 2014, 2015, 2016 Tatsuhiro Tsujikawa
+  * SQLite (`lib/sqlite-amalgamation-*`) — Public Domain
+  * MessagePack for C / MPack (`lib/msgpack-*`, `lib/mpack-*`) — Boost Software
+    License 1.0 / MIT License
+  * Zstandard (`lib/zstd-*`) — BSD-3-Clause / GPLv2 dual license (redistributed
+    under BSD-3-Clause terms)
+    Copyright (c) Meta Platforms, Inc. and affiliates.
+  * miniz (`lib/miniz`) — MIT License
+    Copyright 2013-2014 RAD Game Tools and Valve Software;
+    Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
+  * Snappy (`lib/snappy-*`) — BSD-3-Clause
+    Copyright 2011, Google Inc.
+  * xxHash (`lib/xxHash` / bundled in cfl/zstd) — BSD-2-Clause
+    Copyright (C) 2012-2021 Yann Collet
+  * Onigmo (`lib/onigmo`) — BSD-2-Clause
+    Copyright (C) 2002-2009 K.Kosako; Copyright (C) 2011-2019 K.Takata
+  * JSMN (`lib/jsmn`) — MIT License
+    Copyright (c) 2010 Serge A. Zaitsev
+  * libco (`lib/flb_libco`) — ISC License
+    Copyright (c) 2008-2019 Byuu
+  * tutf8e (`lib/tutf8e`) — MIT License
+  * ringbuffer / lwrb (`lib/lwrb`) — MIT License
+    Copyright (c) 2020 Tilen MAJERLE
+
+--------------------------------------------------------------------------------
+3. DYNAMICALLY LINKED SYSTEM LIBRARIES (NOT BUNDLED IN THIS RPM)
+--------------------------------------------------------------------------------
+This RPM does NOT bundle `glibc`, `openssl`, `systemd-libs`, `zlib`, `cyrus-sasl`,
+or `libyaml`. Those shared libraries are resolved dynamically at runtime from
+the host operating system installation and remain governed by their respective
+OS package licenses.
+================================================================================

@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0.0",
+  "document_type": "basic-component-inventory",
+  "is_complete_sbom": false,
+  "sbom_distinction_notice": "This file is a basic package component inventory for auditability. It is NOT a complete SPDX 2.3 or CycloneDX 1.5 Software Bill of Materials (SBOM). A complete SBOM must be generated from both the pinned upstream Fluent Bit source archive and the built RPM before external release approval.",
+  "package": {
+    "name": "f5-api-discovery-agent",
+    "customer_facing_name": "F5 API Discovery Agent (Beta)",
+    "version": "__PACKAGE_VERSION__",
+    "release": "__PACKAGE_RELEASE__",
+    "architecture": "__TARGET_ARCH__",
+    "release_status": "LIMITED_CUSTOMER_POC_BETA"
+  },
+  "components": [
+    {
+      "name": "fluent-bit",
+      "installed_path": "/opt/f5/api-discovery-agent/bin/f5-api-discovery-agent",
+      "role": "Primary telemetry collection and forwarding engine (renamed binary, byte-identical to upstream)",
+      "version": "__FLUENT_BIT_VERSION__",
+      "origin_url": "__FLUENT_BIT_SOURCE_URL__",
+      "upstream_rpm_filename": "__UPSTREAM_RPM_FILENAME__",
+      "upstream_rpm_sha256": "__UPSTREAM_RPM_SHA256__",
+      "binary_sha256": "__FLUENT_BIT_BIN_SHA256__",
+      "modification_status": "unmodified-binary-renamed-path",
+      "declared_license": "Apache-2.0",
+      "embedded_libraries_note": "Upstream Fluent Bit embeds libraries from lib/ (e.g., luajit, monkey, c-ares, nghttp2, sqlite, zstd, miniz, snappy, onigmo, msgpack, mpack, cmetrics, ctraces, cfl, flb_libco). See THIRD_PARTY_NOTICES.txt."
+    },
+    {
+      "name": "f5-api-discovery-agent-packaging-configs",
+      "installed_paths": [
+        "/usr/lib/systemd/system/f5-api-discovery-agent.service",
+        "/etc/f5-api-discovery-agent/agent.conf.example",
+        "/etc/f5-api-discovery-agent/agent.env.example",
+        "/etc/f5-api-discovery-agent/parsers.conf",
+        "/etc/f5-api-discovery-agent/logrotate-f5-api-discovery-agent.conf.example"
+      ],
+      "role": "Hardened systemd unit, configuration templates, and JSON parser definitions",
+      "version": "__PACKAGE_VERSION__",
+      "origin_url": "local-repository:packaging",
+      "modification_status": "first-party-authored",
+      "declared_license": "Apache-2.0"
+    }
+  ]
+}

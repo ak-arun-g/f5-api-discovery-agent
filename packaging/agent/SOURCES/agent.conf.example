@@ -1,0 +1,108 @@
+# ==============================================================================
+# /etc/f5-api-discovery-agent/agent.conf.example
+# F5 API Discovery Agent (Beta) — Operational Configuration Template
+# ==============================================================================
+# IMPORTANT:
+# 1. Copy this template to /etc/f5-api-discovery-agent/agent.conf:
+#      install -o root -g f5-api-discovery-agent -m 0640 \
+#        /etc/f5-api-discovery-agent/agent.conf.example \
+#        /etc/f5-api-discovery-agent/agent.conf
+# 2. Configure /etc/f5-api-discovery-agent/agent.env (mode 0640, owned by
+#    root:f5-api-discovery-agent) with CE_HOST, CE_PORT, and F5_TOKEN.
+# 3. Provision TLS certificates in /etc/f5-api-discovery-agent/certs/.
+# 4. Validate before starting:
+#      sudo -u f5-api-discovery-agent \
+#        /opt/f5/api-discovery-agent/bin/f5-api-discovery-agent \
+#        -c /etc/f5-api-discovery-agent/agent.conf --dry-run
+# ==============================================================================
+
+[SERVICE]
+    Flush                     1
+    Daemon                    Off
+    Log_Level                 info
+    Parsers_File              /etc/f5-api-discovery-agent/parsers.conf
+
+    # Security hardening: built-in HTTP metrics/health listener is disabled so
+    # the agent opens zero inbound network listening sockets on the host.
+    HTTP_Server               Off
+
+    # Disk-backed buffering under the dedicated 0700 service state directory.
+    storage.path              /var/lib/f5-api-discovery-agent/storage
+    storage.sync              normal
+    storage.checksum          off
+    storage.max_chunks_up     128
+    storage.backlog.mem_limit 50M
+
+# ── INPUT: Tail the API Telemetry JSON-lines log ─────────────────────────────
+[INPUT]
+    Name                      tail
+    # Local single-server path (default):
+    Path                      /var/log/telemetry/telemetry.log
+    # Central NFS collector wildcard path (uncomment if tailing multiple servers on NFS):
+    # Path                    /mnt/telemetry/*/telemetry.log
+    # Inotify_Watcher         false
+    Tag                       telemetry
+    Parser                    telemetry_json
+
+    # Offset database stored in the agent's 0700 state directory (the agent
+    # needs only read+traverse access to /var/log/telemetry, never write access).
+    DB                        /var/lib/f5-api-discovery-agent/flb-tail.db
+    DB.Sync                   normal
+
+    # Bounded in-memory and filesystem buffering.
+    Mem_Buf_Limit             50M
+    storage.type              filesystem
+    storage.pause_on_chunks_overlimit On
+
+    # Log rotation handling (compatible with copytruncate and inode-rename).
+    Refresh_Interval          2
+    Rotate_Wait               5
+
+    # Must exceed maximum JSON record size (2 x 32 KB base64 payloads + headers
+    # is ~88 KB when body capture is enabled; 256k prevents silent truncation).
+    Buffer_Max_Size           256k
+    Skip_Long_Lines           On
+
+# ── FILTER: Data Minimization & Defense-in-Depth ─────────────────────────────
+# Request/response body capture is disabled by default for privacy. As
+# defense-in-depth at the shipper layer, this filter strips any date field
+# injected by the parser and forces req_payload and rsp_payload to empty strings
+# before transmission (comment out the Set lines if body capture is enabled).
+[FILTER]
+    Name                      modify
+    Match                     telemetry
+    Remove                    date
+    Set                       req_payload ""
+    Set                       rsp_payload ""
+
+# ── OUTPUT: HTTPS/mTLS Delivery to F5 Distributed Cloud CE ───────────────────
+[OUTPUT]
+    Name                      http
+    Match                     telemetry
+    Host                      ${CE_HOST}
+    Port                      ${CE_PORT}
+    URI                       /logs/third_party_application/access
+    Format                    json_stream
+    json_date_key             false
+    Header                    Content-Type application/json
+    Header                    x-volterra-apisec-auth-token ${F5_TOKEN}
+
+    # Mandatory TLS & hostname verification (never set tls.verify Off).
+    tls                       On
+    tls.verify                On
+    tls.verify_hostname       On
+    tls.ca_file               /etc/f5-api-discovery-agent/certs/server_ca.crt
+    tls.crt_file              /etc/f5-api-discovery-agent/certs/client.crt
+    tls.key_file              /etc/f5-api-discovery-agent/certs/client.key
+
+    # Optional: If CE certificate SAN differs from internal DNS name, set vhost:
+    # tls.vhost               __REQUIRED_IF_SAN_DIFFERS__
+
+    # Optional: Outbound HTTP CONNECT proxy. Fluent Bit's http output plugin
+    # uses this explicit Proxy property rather than ambient HTTPS_PROXY vars:
+    # Proxy                   http://proxy.example.internal:8080
+
+    # Bounded filesystem buffer for this output during backend outages:
+    storage.total_limit_size  500M
+    Retry_Limit               3
+    net.keepalive             On

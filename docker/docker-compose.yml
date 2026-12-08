@@ -1,0 +1,84 @@
+
+# E2E validation topology:
+#
+#  [e2e-runner]  (stand-in producer: writes atomic .seg.json to volume telemetry-nfs)
+#       |
+#       v
+#  [fluentbit-shipper]  (RHEL9 UBI9-minimal + Fluent Bit EL9)
+#       |  tails telemetry-nfs, formats & forwards
+#       v
+#  [mock-ce]  (python:3.12-slim — validates 13-field CE schema)
+#       |  exposes /stats /records /reset for test assertions
+#       ^
+#  [e2e-runner]  (then polls mock-ce and asserts the 13-field schema)
+
+networks:
+  telemetry-net:
+    driver: bridge
+
+volumes:
+  telemetry-nfs:
+    driver: local
+
+services:
+
+  # ── Mock F5 CE endpoint ──────────────────────────────────────────────────────
+  mock-ce:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.mock-ce
+    container_name: f5-e2e-mock-ce
+    networks:
+      - telemetry-net
+    ports:
+      - "18080:8080"    # exposed for test runner assertions from host
+    environment:
+      EXPECTED_TOKEN: "${F5_TOKEN:-F5-XC-E2E-SYNTHETIC-APISEC-TOKEN-2026}"
+      MOCK_CE_PORT: "8080"
+      MOCK_CE_VERIFY_SCHEMA: "true"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  # ── Central Fluent Bit shipper (RHEL9 base) ──────────────────────────────────
+  fluentbit-shipper:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.shipper
+    container_name: f5-e2e-flb-shipper
+    networks:
+      - telemetry-net
+    depends_on:
+      mock-ce:
+        condition: service_healthy
+    volumes:
+      - ./configs/shipper-nfs.conf:/etc/f5-api-discovery-agent/agent.conf:ro
+      - ./configs/parsers.conf:/etc/f5-api-discovery-agent/parsers.conf:ro
+      - telemetry-nfs:/mnt/telemetry:ro
+    environment:
+      CE_HOST: mock-ce
+      CE_PORT: "8080"
+      F5_TOKEN: "${F5_TOKEN:-F5-XC-E2E-SYNTHETIC-APISEC-TOKEN-2026}"
+    tmpfs:
+      - /var/lib/f5-api-discovery-agent:size=64m,mode=0777
+
+  # ── One-shot E2E runner ───────────────────────────────────────────────────────
+  e2e-runner:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.e2e-runner
+    container_name: f5-e2e-runner
+    networks:
+      - telemetry-net
+    depends_on:
+      fluentbit-shipper:
+        condition: service_started
+    environment:
+      TELEMETRY_DIR: /mnt/telemetry
+      MOCK_CE_HOST: mock-ce
+      MOCK_CE_PORT: "8080"
+      F5_TOKEN: "${F5_TOKEN:-F5-XC-E2E-SYNTHETIC-APISEC-TOKEN-2026}"
+    volumes:
+      - telemetry-nfs:/mnt/telemetry:rw

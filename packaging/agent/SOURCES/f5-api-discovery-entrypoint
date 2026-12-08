@@ -1,0 +1,13 @@
+#!/bin/bash
+# Suppress the upstream Fluent Bit startup banner and rename the [fluent bit]
+# log tag to [f5-api-discovery-agent].
+#
+# systemd delivers SIGTERM to the entire service cgroup (KillMode=control-group
+# default), so the agent binary receives the signal directly — no explicit
+# signal forwarding is needed in this wrapper.
+set -o pipefail
+
+/opt/f5/api-discovery-agent/bin/f5-api-discovery-agent "$@" 2>&1 | \
+    grep --line-buffered -vE \
+        '^Fluent Bit v[0-9]|^\* |^[_|\\]|^[[:space:]]*$' | \
+    sed --unbuffered 's/\[fluent bit\]/[f5-api-discovery-agent]/g'

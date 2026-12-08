@@ -1,0 +1,16 @@
+# Dockerfile.mock-ce
+# Mock F5 Distributed Cloud CE endpoint.
+# Validates the 13-field telemetry schema and exposes /stats /records /reset
+# for test assertions.
+
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY docker/mock_ce_server.py ./
+COPY docker/mock_ce_entrypoint.py ./
+
+RUN pip install --no-cache-dir --quiet gunicorn 2>/dev/null; true
+
+EXPOSE 8080
+
+ENTRYPOINT ["python3", "mock_ce_entrypoint.py"]

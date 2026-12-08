@@ -1,0 +1,184 @@
+# Dockerfile.shipper
+# Builds and installs the f5-api-discovery-agent RPM from packaging/agent.
+#
+# Why we DON'T call fetch-fluentbit-el9.sh here:
+#   That script uses `dnf download` which requires a DNF repository with repomd.xml.
+#   packages.fluentbit.io/rockylinux/9/ is a flat S3 bucket — no /x86_64/ subdir,
+#   no repodata/repomd.xml — so dnf download always fails with HTTP 404.
+#   We download the RPM directly via curl from the known flat-bucket URL instead.
+#
+# Platform behaviour:
+#   - When built without --platform (docker compose on Apple Silicon / ARM64):
+#     Uses aarch64 Fluent Bit RPM → native binary, no QEMU, E2E runs correctly.
+#   - When built with --platform linux/amd64 (docker/build-rpm-offline.sh):
+#     Uses x86_64 Fluent Bit RPM → produces RPM for offline install on RHEL9 x86_64.
+#
+# Stage 1 (rpm-builder) — rockylinux:9 (native arch or forced amd64):
+#   curl-downloads upstream Fluent Bit EL9 RPM for TARGETARCH.
+#   Verifies GPG fingerprint and SHA-256, then populates inputs.manifest.env.
+#   Runs verify-inputs.sh + build-rpm.sh as a non-root builder user.
+#   Produces: /build/dist/f5-api-discovery-agent.rpm
+#
+# Stage 2 (runtime) — ubi9-minimal (native arch):
+#   Installs runtime shared-library deps and the produced RPM offline.
+#   Binary path: /opt/f5/api-discovery-agent/bin/f5-api-discovery-agent
+
+# ── Stage 1: RPM build ────────────────────────────────────────────────────────
+ARG BASE_IMAGE=rockylinux:9
+FROM ${BASE_IMAGE} AS rpm-builder
+
+# Install build tools needed by verify-inputs.sh and build-rpm.sh
+RUN PM="$(command -v dnf || command -v yum)"; \
+    EXTRA=""; [ "$(basename "${PM}")" = dnf ] && EXTRA="--allowerasing"; \
+    ${PM} install -y ${EXTRA} \
+        rpm-build \
+        rpmdevtools \
+        cpio \
+        binutils \
+        file \
+        gnupg2 \
+        python3 \
+        openssl \
+        ca-certificates \
+        $(${PM} -q list available systemd-rpm-macros >/dev/null 2>&1 && echo systemd-rpm-macros || echo systemd) \
+        coreutils \
+        findutils \
+        gawk \
+        grep \
+        sed \
+        curl \
+        tar \
+        gzip \
+        shadow-utils \
+    && ${PM} clean all
+
+# Copy packaging/agent into the build stage
+COPY packaging/agent /build/packaging
+ENV DIST_DIR=/build/dist
+
+WORKDIR /build
+
+# Detect target architecture for the RPM download
+# TARGETARCH is set by Docker BuildKit to the target platform arch string:
+#   linux/amd64  → amd64   (RPM arch: x86_64)
+#   linux/arm64  → arm64   (RPM arch: aarch64)
+# When no --platform flag is given, TARGETARCH matches the host.
+
+ARG FLB_VERSION=5.1.5
+ARG TARGETARCH
+ARG FLB_REPO_PATH=rockylinux/9
+ARG PKG_DIST=.el9
+
+# Map Docker's TARGETARCH to RPM arch name
+RUN set -euo pipefail; \
+    case "${TARGETARCH:-$(uname -m)}" in \
+        amd64|x86_64)  FLB_ARCH=x86_64  ;; \
+        arm64|aarch64) FLB_ARCH=aarch64 ;; \
+        *)             echo "[FAIL] Unsupported TARGETARCH='${TARGETARCH}'" >&2; exit 1 ;; \
+    esac; \
+    \
+    INPUTS_DIR="/build/packaging/inputs"; \
+    mkdir -p "${INPUTS_DIR}"; \
+    \
+    RPM_FILENAME="fluent-bit-${FLB_VERSION}-1.${FLB_ARCH}.rpm"; \
+    RPM_URL="https://packages.fluentbit.io/${FLB_REPO_PATH}/${RPM_FILENAME}"; \
+    GPG_KEY_URL="https://packages.fluentbit.io/fluentbit.key"; \
+    EXPECTED_FPR="C3C0A28534B9293EAF51FABD9F9DDC083888C1CD"; \
+    \
+    echo "[INFO] Arch: ${FLB_ARCH}  Version: ${FLB_VERSION}"; \
+    echo "[INFO] Downloading Fluent Bit GPG key..."; \
+    curl -fsSL --proto '=https' --tlsv1.2 "${GPG_KEY_URL}" -o "${INPUTS_DIR}/fluentbit.key"; \
+    \
+    echo "[INFO] Verifying GPG key fingerprint..."; \
+    ACTUAL_FPR="$( { gpg --batch --with-colons --import-options show-only --import "${INPUTS_DIR}/fluentbit.key" 2>/dev/null \
+        || gpg --batch --with-colons --with-fingerprint "${INPUTS_DIR}/fluentbit.key" 2>/dev/null; } \
+        | awk -F: '/^fpr:/ { print toupper($10); exit }')"; \
+    if [ "${ACTUAL_FPR}" != "${EXPECTED_FPR}" ]; then \
+        echo "[FAIL] GPG fingerprint mismatch: expected ${EXPECTED_FPR}, got ${ACTUAL_FPR}" >&2; \
+        exit 1; \
+    fi; \
+    echo "[PASS] GPG fingerprint verified: ${ACTUAL_FPR}"; \
+    \
+    echo "[INFO] Downloading ${RPM_URL}..."; \
+    curl -fsSL --proto '=https' --tlsv1.2 "${RPM_URL}" -o "${INPUTS_DIR}/${RPM_FILENAME}"; \
+    \
+    echo "[INFO] Verifying RPM GPG signature..."; \
+    TMP_RPMDB="$(mktemp -d)"; \
+    rpm --dbpath "${TMP_RPMDB}" --import "${INPUTS_DIR}/fluentbit.key"; \
+    rpm --dbpath "${TMP_RPMDB}" -K "${INPUTS_DIR}/${RPM_FILENAME}"; \
+    rm -rf "${TMP_RPMDB}"; \
+    echo "[PASS] RPM GPG signature verified"; \
+    \
+    RPM_SHA256="$(sha256sum "${INPUTS_DIR}/${RPM_FILENAME}" | awk '{print tolower($1)}')"; \
+    echo "[PASS] Upstream RPM SHA-256: ${RPM_SHA256}"; \
+    \
+    echo "[INFO] Using bundled Apache-2.0 LICENSE for upstream Fluent Bit (also Apache-2.0)..."; \
+    LICENSE_FILE="fluent-bit-${FLB_VERSION}-LICENSE.txt"; \
+    cp /build/packaging/SOURCES/LICENSE-APACHE-2.0.txt "${INPUTS_DIR}/${LICENSE_FILE}"; \
+    \
+    echo "[INFO] Populating inputs.manifest.env..."; \
+    SOURCE_URL="https://packages.fluentbit.io/${FLB_REPO_PATH}/${RPM_FILENAME}"; \
+    sed -i \
+        -e "s|FLUENT_BIT_VERSION=.*|FLUENT_BIT_VERSION=\"${FLB_VERSION}\"|" \
+        -e "s|FLUENT_BIT_SOURCE_URL=.*|FLUENT_BIT_SOURCE_URL=\"${SOURCE_URL}\"|" \
+        -e "s|UPSTREAM_RPM_FILENAME=.*|UPSTREAM_RPM_FILENAME=\"${RPM_FILENAME}\"|" \
+        -e "s|UPSTREAM_RPM_SHA256=.*|UPSTREAM_RPM_SHA256=\"${RPM_SHA256}\"|" \
+        -e "s|UPSTREAM_GPG_KEY_FILENAME=.*|UPSTREAM_GPG_KEY_FILENAME=\"fluentbit.key\"|" \
+        -e "s|UPSTREAM_GPG_KEY_FINGERPRINT=.*|UPSTREAM_GPG_KEY_FINGERPRINT=\"${EXPECTED_FPR}\"|" \
+        -e "s|UPSTREAM_LICENSE_FILE=.*|UPSTREAM_LICENSE_FILE=\"${LICENSE_FILE}\"|" \
+        -e "s|UPSTREAM_NOTICE_FILE=.*|UPSTREAM_NOTICE_FILE=\"NONE_IN_UPSTREAM\"|" \
+        -e "s|TARGET_ARCH=.*|TARGET_ARCH=\"${FLB_ARCH}\"|" \
+        -e "s|TARGET_DIST=.*|TARGET_DIST=\"${PKG_DIST:-.el9}\"|" \
+        "${INPUTS_DIR}/inputs.manifest.env"; \
+    echo "[PASS] inputs.manifest.env populated (arch=${FLB_ARCH})"
+
+# build-rpm.sh refuses to run as root; create a non-root builder user
+RUN useradd -m builder && chown -R builder:builder /build
+USER builder
+RUN bash /build/packaging/build-rpm.sh
+USER root
+
+# ── Stage 2: Runtime on ubi9-minimal ─────────────────────────────────────────
+FROM redhat/ubi9-minimal:latest AS runtime
+
+# Install runtime shared-library dependencies that Fluent Bit 5.x links against
+# libpq:          PostgreSQL client (linked in fluent-bit >= 4.x)
+# cyrus-sasl-lib: SASL auth for kafka/ldap plugins
+# libyaml:        YAML config parsing
+# libstdc++:      C++ runtime (GCC libstdc++.so.6, libgcc_s.so.1)
+RUN microdnf install -y \
+        libpq \
+        cyrus-sasl-lib \
+        libyaml \
+        libstdc++ \
+        openssl-libs \
+        systemd-libs \
+        zlib \
+    && microdnf clean all
+
+# Install the RPM offline
+COPY --from=rpm-builder /build/dist/f5-api-discovery-agent.rpm /tmp/f5-api-discovery-agent.rpm
+
+RUN rpm -ivh --nodeps --noscripts /tmp/f5-api-discovery-agent.rpm && \
+    rm -f /tmp/f5-api-discovery-agent.rpm && \
+    test -x /opt/f5/api-discovery-agent/bin/f5-api-discovery-agent && \
+    echo "[OK] f5-api-discovery-agent installed at /opt/f5/api-discovery-agent/bin/f5-api-discovery-agent"
+
+# Create runtime directories (normally created by systemd StateDirectory=)
+RUN mkdir -p \
+    /etc/f5-api-discovery-agent/certs \
+    /var/lib/f5-api-discovery-agent/storage \
+    /mnt/telemetry \
+    /var/log/telemetry && \
+    chmod 0700 /var/lib/f5-api-discovery-agent /var/lib/f5-api-discovery-agent/storage
+
+# Wrapper script that filters the upstream Fluent Bit startup banner
+COPY docker/shipper-entrypoint.sh /usr/local/bin/shipper-entrypoint.sh
+RUN chmod +x /usr/local/bin/shipper-entrypoint.sh
+
+# Configs bind-mounted at runtime via docker-compose volumes:
+#   /etc/f5-api-discovery-agent/agent.conf   ← docker/configs/shipper-nfs.conf
+#   /etc/f5-api-discovery-agent/parsers.conf ← docker/configs/parsers.conf
+
+ENTRYPOINT ["/usr/local/bin/shipper-entrypoint.sh", \
+            "-c", "/etc/f5-api-discovery-agent/agent.conf"]
