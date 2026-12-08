@@ -378,7 +378,7 @@ log_info "Upstream binary SHA-256: ${FLB_BIN_SHA256}"
 log_info "file(1) description:     ${FILE_DESC}"
 
 ELF_HEADER="$(readelf -h "${FLB_BIN}")"
-if ! printf '%s\n' "${ELF_HEADER}" | grep -Fq "ELF64"; then
+if ! grep -Fq "ELF64" <<< "${ELF_HEADER}"; then
     log_error "Binary is not a 64-bit ELF executable (ELF64)."
     exit 1
 fi
@@ -396,7 +396,7 @@ case "${TARGET_ARCH}" in
         ;;
 esac
 
-if ! printf '%s\n' "${ELF_HEADER}" | grep -Fq "${EXPECTED_MACHINE}"; then
+if ! grep -Fq "${EXPECTED_MACHINE}" <<< "${ELF_HEADER}"; then
     log_error "ELF Machine header does not match TARGET_ARCH=${TARGET_ARCH} (expected '${EXPECTED_MACHINE}')."
     exit 1
 fi
@@ -410,7 +410,7 @@ log_info "ELF program interpreter: ${ELF_INTERP:-<statically-linked-none>}"
 RPATH_ENTRIES="$(printf '%s\n' "${ELF_DYNAMIC}" | awk '/\(RPATH\)|\(RUNPATH\)/ {print $0}' || true)"
 if [ -n "${RPATH_ENTRIES}" ]; then
     log_info "ELF RPATH/RUNPATH entries: ${RPATH_ENTRIES}"
-    if printf '%s\n' "${RPATH_ENTRIES}" | grep -Eq '/tmp|/var/tmp|/home|/root|\.\.'; then
+    if grep -Eq '/tmp|/var/tmp|/home|/root|\.\.' <<< "${RPATH_ENTRIES}"; then
         log_error "Unsafe RPATH/RUNPATH detected in upstream binary: ${RPATH_ENTRIES}"
         exit 1
     fi

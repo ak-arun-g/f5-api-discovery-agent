@@ -102,7 +102,7 @@ if [[ "${PKG_REL}" != "${EXPECTED_PKG_REL}"* ]]; then
     log_error "Unexpected Release in RPM header: ${PKG_REL} (expected ${EXPECTED_PKG_REL}%{?dist})"
     exit 1
 fi
-if [ "${PKG_LICENSE}" = "Proprietary" ] || ! printf '%s' "${PKG_LICENSE}" | grep -Fq "Apache-2.0"; then
+if [ "${PKG_LICENSE}" = "Proprietary" ] || ! grep -Fq "Apache-2.0" <<< "${PKG_LICENSE}"; then
     log_error "Invalid License header '${PKG_LICENSE}': must include Apache-2.0 and not obscure open-source licenses."
     exit 1
 fi
@@ -130,11 +130,11 @@ log_info "2. Checking RPM dependencies and verifying glibc is not bundled..."
 REQUIRES_LIST="$(rpm -qpR "${RPM_PATH}")"
 FILE_LIST="$(rpm -qpl "${RPM_PATH}")"
 
-if printf '%s\n' "${FILE_LIST}" | grep -Eq 'libc\.so|ld-linux'; then
+if grep -Eq 'libc\.so|ld-linux' <<< "${FILE_LIST}"; then
     log_error "RPM bundles glibc (libc.so / ld-linux)! Never bundle glibc."
     exit 1
 fi
-if ! printf '%s\n' "${REQUIRES_LIST}" | grep -Eq 'libc\.so\.6'; then
+if ! grep -Eq 'libc\.so\.6' <<< "${REQUIRES_LIST}"; then
     log_error "RPM does not declare automatic shared-library dependency on libc.so.6 (was AutoReqProv disabled?)."
     exit 1
 fi
@@ -180,16 +180,18 @@ log_ok "Ownership and permissions verified on all critical paths."
 log_info "4. Verifying %license files (retained under --excludedocs)..."
 # RPM < 4.11 (EL7 / Amazon Linux 2) has no %license flag or /usr/share/licenses; the
 # notices are packaged as %doc under /usr/share/doc only. Verify those instead.
-if [ "$(rpm -qpL "${RPM_PATH}" | wc -l)" -eq 0 ] && rpm -qpd "${RPM_PATH}" | grep -q LICENSE-APACHE-2.0.txt; then
+RPM_LICENSE_FLAGGED="$(rpm -qpL "${RPM_PATH}")"
+RPM_DOC_FILES="$(rpm -qpd "${RPM_PATH}")"
+if [ -z "${RPM_LICENSE_FLAGGED}" ] && grep -q LICENSE-APACHE-2.0.txt <<< "${RPM_DOC_FILES}"; then
     log_info "   RPM predates %license support; verifying notices as %doc under /usr/share/doc."
-    LICENSE_FILES="$(rpm -qpd "${RPM_PATH}")"
+    LICENSE_FILES="${RPM_DOC_FILES}"
     REQUIRED_LICENSE_FILES=(
         "/usr/share/doc/f5-api-discovery-agent/LICENSE-APACHE-2.0.txt"
         "/usr/share/doc/f5-api-discovery-agent/THIRD_PARTY_NOTICES.txt"
         "/usr/share/doc/f5-api-discovery-agent/components.json"
     )
 else
-    LICENSE_FILES="$(rpm -qpL "${RPM_PATH}")"
+    LICENSE_FILES="${RPM_LICENSE_FLAGGED}"
     REQUIRED_LICENSE_FILES=(
         "/usr/share/licenses/f5-api-discovery-agent/LICENSE-APACHE-2.0.txt"
         "/usr/share/licenses/f5-api-discovery-agent/THIRD_PARTY_NOTICES.txt"
@@ -200,7 +202,7 @@ else
     )
 fi
 for req_lic in "${REQUIRED_LICENSE_FILES[@]}"; do
-    if ! printf '%s\n' "${LICENSE_FILES}" | grep -Fxq "${req_lic}"; then
+    if ! grep -Fxq "${req_lic}" <<< "${LICENSE_FILES}"; then
         log_error "Mandatory license/notice file is not marked %license: ${req_lic}"
         exit 1
     fi
@@ -210,15 +212,15 @@ log_ok "All mandatory license/notice files in /usr/share/licenses and /usr/share
 # 5. Audit scriptlets
 log_info "5. Auditing RPM scriptlets..."
 SCRIPTS_OUT="$(rpm -qp --scripts "${RPM_PATH}")"
-if printf '%s\n' "${SCRIPTS_OUT}" | grep -Eq 'userdel|groupdel'; then
+if grep -Eq 'userdel|groupdel' <<< "${SCRIPTS_OUT}"; then
     log_error "RPM scriptlets must NEVER delete the service user/group on uninstall!"
     exit 1
 fi
-if printf '%s\n' "${SCRIPTS_OUT}" | grep -Eq 'rm -rf.*/var/lib/f5-api-discovery-agent'; then
+if grep -Eq 'rm -rf.*/var/lib/f5-api-discovery-agent' <<< "${SCRIPTS_OUT}"; then
     log_error "RPM scriptlets must NEVER delete /var/lib/f5-api-discovery-agent!"
     exit 1
 fi
-if printf '%s\n' "${SCRIPTS_OUT}" | grep -Eq 'systemctl[[:space:]]+(start|restart)[[:space:]]+(tomcat|httpd|nginx)'; then
+if grep -Eq 'systemctl[[:space:]]+(start|restart)[[:space:]]+(tomcat|httpd|nginx)' <<< "${SCRIPTS_OUT}"; then
     log_error "RPM scriptlets must NEVER start or restart other services (tomcat/httpd/nginx)!"
     exit 1
 fi

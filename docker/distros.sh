@@ -5,6 +5,8 @@
 #   DISTRO   BASE_IMAGE (build + test)       FLB_REPO_PATH (packages.fluentbit.io)   PKG_DIST
 SUPPORTED_DISTROS="rocky9 rocky8 alma9 alma8 centos9 al2023 al2"
 
+# BASE_IMAGE, FLB_REPO_PATH and PKG_DIST are consumed by the scripts that source this file.
+# shellcheck disable=SC2034
 distro_lookup() {
     case "$1" in
         rocky9)  BASE_IMAGE="rockylinux:9";                 FLB_REPO_PATH="rockylinux/9";     PKG_DIST=".el9" ;;

@@ -19,7 +19,6 @@ set -euo pipefail
 IFS=$'\n\t'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
 
 BUILD_ONLY=0
@@ -39,6 +38,7 @@ log() { printf '\n\033[1;34m%s\033[0m\n' "$*"; }
 pass() { printf '\033[1;32m[PASS] %s\033[0m\n' "$*"; }
 fail() { printf '\033[1;31m[FAIL] %s\033[0m\n' "$*" >&2; }
 
+# shellcheck disable=SC2329  # invoked via trap
 cleanup() {
     log "=== Cleaning up Docker containers ==="
     docker compose -f "${COMPOSE_FILE}" down --remove-orphans --volumes 2>/dev/null || true

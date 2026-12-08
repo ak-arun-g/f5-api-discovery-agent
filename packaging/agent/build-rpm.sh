@@ -8,7 +8,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 INPUTS_DIR="${SCRIPT_DIR}/inputs"
 SOURCES_DIR="${SCRIPT_DIR}/SOURCES"
 SPECS_DIR="${SCRIPT_DIR}/SPECS"

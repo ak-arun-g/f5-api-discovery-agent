@@ -20,7 +20,7 @@ help:
 	@echo "  make test-native       rpm-test for the Docker host's native arch on every distro"
 	@echo "  make test              lint + e2e + test-native"
 	@echo "  make e2e               Docker E2E: sample segments -> agent -> mock CE"
-	@echo "  make lint              shellcheck + python syntax check (if installed)"
+	@echo "  make lint              shellcheck (local or Docker) + python syntax check"
 	@echo "Cleanup:"
 	@echo "  make clean             remove dist/"
 
@@ -57,8 +57,15 @@ rpm-verify:
 e2e:
 	bash docker/run_e2e.sh
 
+SHELL_SCRIPTS := docker/*.sh packaging/agent/build-rpm.sh packaging/agent/scripts/*.sh
+
+# Uses a local shellcheck if present, otherwise the official Docker image (same as CI).
 lint:
-	@if command -v shellcheck >/dev/null 2>&1; then shellcheck docker/*.sh packaging/agent/build-rpm.sh packaging/agent/scripts/*.sh; else echo "shellcheck not installed; skipped"; fi
+	@if command -v shellcheck >/dev/null 2>&1; then \
+	    shellcheck $(SHELL_SCRIPTS); \
+	else \
+	    docker run --rm -v "$(CURDIR):/mnt" -w /mnt koalaman/shellcheck:stable $(SHELL_SCRIPTS); \
+	fi
 	@python3 -c "import ast,glob; [ast.parse(open(f).read(), f) for f in glob.glob('docker/*.py')]" && echo "python syntax OK"
 
 clean:

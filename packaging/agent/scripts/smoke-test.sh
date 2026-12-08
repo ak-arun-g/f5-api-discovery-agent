@@ -184,7 +184,8 @@ if systemctl start f5-api-discovery-agent.service 2>/dev/null; then
 fi
 
 # Verify binary supports --dry-run (never assume -t is validation)
-if ! /opt/f5/api-discovery-agent/bin/f5-api-discovery-agent --help | grep -Fq -- "--dry-run"; then
+AGENT_HELP="$(/opt/f5/api-discovery-agent/bin/f5-api-discovery-agent --help 2>&1 || true)"
+if ! grep -Fq -- "--dry-run" <<< "${AGENT_HELP}"; then
     log_fail "Pinned Fluent Bit binary does not advertise --dry-run in --help!"
 fi
 log_pass "Service refuses to start without agent.conf and supports --dry-run config validation."
@@ -334,16 +335,19 @@ log_pass "Tests 9 & 12: End-to-end TLS delivery, body stripping, outage recovery
 
 # Test 11: Credential absence in process args and journald
 MAIN_PID="$(systemctl show -p MainPID --value f5-api-discovery-agent.service)"
-if tr '\0' ' ' < "/proc/${MAIN_PID}/cmdline" | grep -Fq "SYNTHETIC_POC_TEST_TOKEN_DO_NOT_LOG"; then
+MAIN_CMDLINE="$(tr '\0' ' ' < "/proc/${MAIN_PID}/cmdline")"
+if grep -Fq "SYNTHETIC_POC_TEST_TOKEN_DO_NOT_LOG" <<< "${MAIN_CMDLINE}"; then
     log_fail "Secret token leaked in /proc/${MAIN_PID}/cmdline!"
 fi
-if journalctl -u f5-api-discovery-agent.service --no-pager | grep -Fq "SYNTHETIC_POC_TEST_TOKEN_DO_NOT_LOG"; then
+JOURNAL_OUT="$(journalctl -u f5-api-discovery-agent.service --no-pager)"
+if grep -Fq "SYNTHETIC_POC_TEST_TOKEN_DO_NOT_LOG" <<< "${JOURNAL_OUT}"; then
     log_fail "Secret token leaked in systemd journal logs!"
 fi
 log_pass "Test 11: Secret token is absent from process command line and journald logs."
 
 # Check SELinux AVCs
-if ausearch -m AVC,USER_AVC -ts recent 2>/dev/null | grep -Fq "f5-api-discovery"; then
+AVC_OUT="$(ausearch -m AVC,USER_AVC -ts recent 2>/dev/null || true)"
+if grep -Fq "f5-api-discovery" <<< "${AVC_OUT}"; then
     log_fail "SELinux AVC denial detected for f5-api-discovery-agent!"
 fi
 log_pass "Test 8: Zero SELinux AVC denials observed during active operation."
